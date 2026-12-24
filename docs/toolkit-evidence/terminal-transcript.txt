@@ -1,0 +1,244 @@
+PantryRelay local engineering evidence – 2026-12-25 (Beijing)
+Original observed tool output; command headings are annotations. Private absolute paths are redacted and terminal line-ending whitespace is normalized.
+The installer used a fresh isolated Codex directory and no AWS account or credentials.
+This is a text transcript, not a terminal screenshot or live-deployment record.
+
+=== Official AWS CLI --version ===
+aws-cli/2.44.8 Python/3.14.10 Linux/6.18.64 exe/x86_64.debian.13
+
+=== GPG --verify (status-fd 1) of official ZIP and signature ===
+[GNUPG:] NEWSIG
+gpg: Signature made Thu Dec 24 03:09:04 2026 +08
+gpg:                using RSA key FB5DB77FD5C118B80511ADA8A6310ACC4672475C
+[GNUPG:] KEY_CONSIDERED FB5DB77FD5C118B80511ADA8A6310ACC4672475C 0
+[GNUPG:] SIG_ID cv5rq1GHXoCIho/R9lLLkRhT5Ik 2026-12-23 1798052944
+[GNUPG:] GOODSIG A6310ACC4672475C AWS CLI Team <aws-cli@amazon.com>
+gpg: Good signature from "AWS CLI Team <aws-cli@amazon.com>" [unknown]
+[GNUPG:] VALIDSIG FB5DB77FD5C118B80511ADA8A6310ACC4672475C 2026-12-23 1798052944 0 4 0 1 10 00 FB5DB77FD5C118B80511ADA8A6310ACC4672475C
+[GNUPG:] TRUST_UNDEFINED 0 pgp
+gpg: WARNING: This key is not certified with a trusted signature!
+gpg:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: FB5D B77F D5C1 18B8 0511  ADA8 A631 0ACC 4672 475C
+
+=== aws agent-toolkit list-installed-skills --agent codex (before) ===
+{
+    "skills": []
+}
+
+=== aws agent-toolkit add-skill --skill-name aws-amplify --agent codex (normal configured TLS transport) ===
+  Installed aws-amplify (v3) to Codex — ~/.agents/skills/.
+
+=== aws agent-toolkit list-installed-skills --agent codex (after) ===
+{
+    "skills": [
+        {
+            "agent": "Codex",
+            "name": "aws-amplify",
+            "path": "$AUDIT_ROOT/research-local/home/.agents/skills/aws-amplify/SKILL.md"
+        }
+    ]
+}
+
+=== Installed .aws-skill-metadata ===
+{"version": "v3"}
+
+=== aws amplifygen3 local init --type fullstack --skip-install ===
+NOTICE:
+aws amplifygen3 collects anonymous usage data (telemetry) to help improve the product and understand existing issues.
+This includes the command name, duration, exit status, Amplify API operations called, CLI and Python versions,
+OS platform, AWS region, and the location in the CLI's code (module, function, line) where an error occurred.
+It does NOT include your project files, command arguments, or credentials.
+To opt out, use any of the following:
+  - Run: 'aws amplifygen3 telemetry disable'
+  - Set the environment variable AWS_AMPLIFY_TELEMETRY=0
+  - Set "telemetry_enabled" to false in $AUDIT_ROOT/research-local/home/.aws/amplify/telemetry.json
+This notice is shown only once.
+
+Using an AI coding agent? Install the Amplify Gen 3 skill so the agent knows the Gen 3 commands and config:
+  aws agent-toolkit add-skill --skill-name aws-amplify
+{"ok": true, "data": {"app": "pantryrelay", "type": "fullstack", "config": "amplify.jsonc (updated)", "path": "$AUDIT_ROOT/project"}, "next_steps": ["Add SQL files to migrations/", "aws amplifygen3 local run", "aws amplifygen3 deploy"]}
+
+=== aws amplifygen3 local status --output json ===
+{"ok": true, "data": {"project": "pantryrelay-fcac35", "local": "not running", "services": "not running", "mail": {"status": "not running", "required_by": []}}, "next_steps": ["aws amplifygen3 local run"]}
+
+=== aws amplifygen3 local migration create --description 'restrict system generated insert columns' ===
+{"ok": true, "data": {"path": "$AUDIT_ROOT/project/migrations/20261225000201_restrict_system_generated_insert_columns.sql", "filename": "20261225000201_restrict_system_generated_insert_columns.sql"}, "next_steps": ["Edit migrations/20261225000201_restrict_system_generated_insert_columns.sql with your SQL", "aws amplifygen3 local migration apply"]}
+
+=== aws amplifygen3 local db lint --level error --output json ===
+{"ok": false, "error": {"kind": "container_runtime_not_found", "message": "Docker is not installed or not on PATH.", "resolution": "Install Docker or ensure it's on PATH"}}
+
+=== npm run build:amplify (candidate, fresh local dependencies, offline) ===
+
+> pantryrelay@0.1.0 build:amplify
+> npx @aws-amplifygen3/adapter-nextjs
+
+App directory: $AUDIT_ROOT/project
+Next.js version : 16.5.3
+
+┌──────────────────────────────────┐
+│ OpenNext — Running Next.js build │
+└──────────────────────────────────┘
+
+
+> pantryrelay@0.1.0 build
+> next build
+
+▲ Next.js 16.5.3 (Turbopack)
+⚠ Warning: Next.js ignored package-lock.json in $WORKSPACE/eight-rd/pantry-rd because it is outside the current Git repository ($AUDIT_ROOT/project).
+ To use this directory, set `turbopack.root` in your Next.js config.
+
+  Applying modifyConfig from amplify-nextjs-adapter
+✓ Running next.config.ts took 177ms
+⚠ No build cache found. Please configure build caching for faster rebuilds. Read more: https://nextjs.org/docs/messages/no-cache
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 2.9s
+  Running TypeScript ...
+  Finished TypeScript in 2.7s ...
+  Collecting page data using 6 workers ...
+  Generating static pages using 6 workers (0/5) ...
+  Generating static pages using 6 workers (1/5)
+  Generating static pages using 6 workers (2/5)
+  Generating static pages using 6 workers (3/5)
+✓ Generating static pages using 6 workers (5/5) in 178ms
+  Finalizing page optimization ...
+  Running onBuildComplete from amplify-nextjs-adapter
+[nextjs] Build complete. Next.js 16.5.3, build ID: HkARkdimCKRQyihYizNfe
+[nextjs] Accepted native server trace at $AUDIT_ROOT/project/.next/next-server.js.nft.json.
+[nextjs] Validating source filepaths...
+[nextjs] Processing static assets...
+[nextjs] Copied 34 static asset(s) to $AUDIT_ROOT/project/.amplify/static
+[nextjs] Copied public/ assets to $AUDIT_ROOT/project/.amplify/static
+[nextjs] Generating compute bundle...
+[nextjs] Compute bundle generated at $AUDIT_ROOT/project/.amplify/compute/default
+[nextjs] Validating compute entrypoint closure...
+[nextjs] Validating bundle sizes...
+[nextjs] Generating hosting manifest...
+[nextjs] Validating output filepaths...
+[nextjs] Build complete. Amplify deployment artifacts ready at $AUDIT_ROOT/project/.amplify
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+└ ○ /app
+
+
+○  (Static)  prerendered as static content
+
+Next.js build complete.
+
+=== Frozen actual PostgreSQL least-privilege test before migration ===
+waiting for server to start.... done
+server started
+PostgreSQL 17.12 (Debian 17.12-0+deb13u1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+FAIL inventory_cannot_probe_hidden_primary_key {'known_hidden': '23505', 'unused': 'ok'}
+FAIL shift_cannot_probe_hidden_primary_key {'known_hidden': '23505', 'unused': 'ok'}
+FAIL handoff_cannot_probe_hidden_primary_key {'known_hidden': '23505', 'unused': 'ok'}
+FAIL inventory_cannot_supply_system_timestamp ok
+FAIL shift_cannot_supply_system_timestamp ok
+FAIL handoff_cannot_supply_system_timestamp ok
+PASS household_cannot_supply_system_timestamp 42501
+PASS inventory_normal_client_insert_and_server_defaults {'status': 'ok', 'defaults': '1'}
+PASS shift_normal_client_insert_and_server_defaults {'status': 'ok', 'defaults': '1'}
+PASS handoff_normal_client_insert_and_server_defaults {'status': 'ok', 'defaults': '1'}
+PASS household_normal_client_insert_and_server_defaults {'status': 'ok', 'defaults': '1'}
+PASS volunteer_shift_still_denied 42501
+PASS outsider_inventory_still_denied 42501
+PASS wrong_handoff_author_still_denied 42501
+PASS anonymous_handoff_still_denied 42501
+9/15
+
+=== Frozen actual PostgreSQL tests after migration (including prior suite) ===
+waiting for server to start.... done
+server started
+PostgreSQL 17.12 (Debian 17.12-0+deb13u1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+PASS inventory_cannot_probe_hidden_primary_key {'known_hidden': '42501', 'unused': '42501'}
+PASS shift_cannot_probe_hidden_primary_key {'known_hidden': '42501', 'unused': '42501'}
+PASS handoff_cannot_probe_hidden_primary_key {'known_hidden': '42501', 'unused': '42501'}
+PASS inventory_cannot_supply_system_timestamp 42501
+PASS shift_cannot_supply_system_timestamp 42501
+PASS handoff_cannot_supply_system_timestamp 42501
+PASS household_cannot_supply_system_timestamp 42501
+PASS inventory_normal_client_insert_and_server_defaults {'status': 'ok', 'defaults': '1'}
+PASS shift_normal_client_insert_and_server_defaults {'status': 'ok', 'defaults': '1'}
+PASS handoff_normal_client_insert_and_server_defaults {'status': 'ok', 'defaults': '1'}
+PASS household_normal_client_insert_and_server_defaults {'status': 'ok', 'defaults': '1'}
+PASS volunteer_shift_still_denied 42501
+PASS outsider_inventory_still_denied 42501
+PASS wrong_handoff_author_still_denied 42501
+PASS anonymous_handoff_still_denied 42501
+15/15
+PASS coordinator_invite
+PASS volunteer_invite_masked
+PASS isolated_membership
+PASS empty_json_arrays
+PASS exact_payload_scope
+PASS signups_nested_with_their_shift
+PASS role_demotion_does_not_mix_invite_and_role {'role': 'volunteer', 'invite_exposed': False}
+PASS no_torn_inventory_household_transition {'stock': 3, 'status': 'packed'}
+PASS concurrent_consistent_snapshots {'distinct_states': 13, 'invalid': []}
+PASS revoked_member_gets_no_snapshot
+PASS stable_invoker_pinned_search_path false:s:search_path=""
+PASS anonymous_execute_denied
+PASS authenticated_without_subject_gets_no_data
+candidate 13 / 13
+baseline 11/25
+PASS anonymous_rpc_denied
+PASS outsider_has_no_rows
+PASS cross_pantry_claim_denied
+PASS volunteer_cannot_add_shift
+PASS volunteer_cannot_escalate_role
+FAIL volunteer_invite_hidden readable
+PASS coordinator_can_read_invite
+FAIL direct_signup_cannot_overbook {'count': 2, 'status': [0, 0]}
+FAIL full_shift_claim_retry_is_idempotent
+FAIL ended_shift_rejected
+FAIL overlapping_cross_pantry_shift_rejected
+FAIL capacity_cannot_drop_below_signups
+PASS last_slot_rpc_race {'count': 1, 'status': [0, 3]}
+FAIL member_cannot_move_inventory_between_own_pantries
+FAIL invalid_nonfinite_stock_rejected
+PASS cross_pantry_adjustment_rejected
+FAIL stock_underflow_rejected
+FAIL simultaneous_stock_changes_preserved {'quantity': '6', 'status': [0, 0]}
+FAIL no_request_status_skip
+PASS request_forward_sequence
+FAIL no_backwards_request
+FAIL no_pre_fulfilled_insert
+FAIL parallel_private_sample_creation_once {'count': 2, 'status': [0, 0]}
+PASS other_user_cannot_read_sample
+PASS fictional_claim_does_not_block_real_shift
+candidate 27/27
+PASS anonymous_rpc_denied
+PASS outsider_has_no_rows
+PASS cross_pantry_claim_denied
+PASS volunteer_cannot_add_shift
+PASS volunteer_cannot_escalate_role
+PASS volunteer_invite_hidden
+PASS coordinator_can_read_invite
+PASS direct_signup_cannot_overbook {'count': 0, 'status': [3, 3]}
+PASS full_shift_claim_retry_is_idempotent
+PASS ended_shift_rejected
+PASS overlapping_cross_pantry_shift_rejected
+PASS capacity_cannot_drop_below_signups
+PASS last_slot_rpc_race {'count': 1, 'status': [0, 3]}
+PASS member_cannot_move_inventory_between_own_pantries
+PASS invalid_nonfinite_stock_rejected
+PASS cross_pantry_adjustment_rejected
+PASS stock_underflow_rejected
+PASS simultaneous_stock_changes_preserved {'quantity': '7', 'status': [0, 0]}
+PASS no_request_status_skip
+PASS request_forward_sequence
+PASS no_backwards_request
+PASS no_pre_fulfilled_insert
+PASS parallel_private_sample_creation_once {'count': 1, 'status': [0, 0]}
+PASS other_user_cannot_read_sample
+PASS fictional_claim_does_not_block_real_shift
+PASS volunteer_cannot_rotate_invite
+PASS new_invite_rotates_and_joins
+paired 25 baseline 11 candidate 25
+
+=== Actual browser font holdout ===
+PASS actual mobile document loaded both local Geist fonts with exact source bytes
+PASS publicly served original OFL license with exact source bytes
+PASS local demo route, zero external resource requests and page errors

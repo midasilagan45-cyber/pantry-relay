@@ -1,0 +1,106 @@
+{
+  "manifest_schema_version": 1,
+  "routes_without_internal_preview_condition": [
+    {
+      "source": "^(?:\\/((?:[^\\/]+?)(?:\\/(?:[^\\/]+?))*))\\/$",
+      "target_kind": "redirect",
+      "targetUri": "/$1",
+      "methods": []
+    },
+    {
+      "source": "^/_next/static/.*$",
+      "target_kind": "static",
+      "targetUri": null,
+      "methods": []
+    },
+    {
+      "source": "^/_next/image$",
+      "target_kind": "imageOptimization",
+      "targetUri": null,
+      "methods": []
+    },
+    {
+      "source": "^(?:\\/)(?:\\/$)?$",
+      "target_kind": "rewrite",
+      "targetUri": "/index.html",
+      "methods": [
+        "GET",
+        "HEAD"
+      ]
+    },
+    {
+      "source": "^(?:\\/)(?:\\/$)?$",
+      "target_kind": "compute",
+      "targetUri": null,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "source": "^(?:\\/app)\\/$",
+      "target_kind": "redirect",
+      "targetUri": "/app",
+      "methods": []
+    },
+    {
+      "source": "^(?:\\/app)(?:\\/$)?$",
+      "target_kind": "rewrite",
+      "targetUri": "/app.html",
+      "methods": [
+        "GET",
+        "HEAD"
+      ]
+    },
+    {
+      "source": "^(?:\\/app)(?:\\/$)?$",
+      "target_kind": "compute",
+      "targetUri": null,
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "source": "^/(?:app\\.html|app\\.rsc\\.html|app\\.segments/_tree\\.segment\\.rsc\\.html|app\\.segments/app/__PAGE__\\.segment\\.rsc\\.html|index\\.html|index\\.rsc\\.html|index\\.segments/__PAGE__\\.segment\\.rsc\\.html|index\\.segments/_tree\\.segment\\.rsc\\.html)/?$",
+      "target_kind": "compute",
+      "targetUri": null,
+      "methods": []
+    },
+    {
+      "source": "^/licenses/geist-OFL\\.txt$",
+      "target_kind": "static",
+      "targetUri": null,
+      "methods": [
+        "GET",
+        "HEAD"
+      ]
+    },
+    {
+      "source": "^/.*$",
+      "target_kind": "static",
+      "targetUri": null,
+      "methods": []
+    }
+  ],
+  "compute": {
+    "default": {
+      "runtime": "NodeJs-24.x",
+      "directory": "compute/default",
+      "entrypoint": "index.js"
+    }
+  },
+  "staticFiles": 35,
+  "computeFiles": 1241,
+  "bytes": 42765911,
+  "fonts": [
+    {
+      "filename": "static/_next/static/media/GeistMono_Variable-s.p.3x-_q69-5-na5.woff2",
+      "sha256": "afaacc4c5fbba89d2ebf7a02dc4070208540874592a5504d57175782fe893101",
+      "bytes": 71596
+    },
+    {
+      "filename": "static/_next/static/media/Geist_Variable-s.p.07llyuw7ush_n.woff2",
+      "sha256": "2ffebe993e969069a9789d15164b7715d42491b5835516c5e3b935d5f81b05f1",
+      "bytes": 69760
+    }
+  ]
+}

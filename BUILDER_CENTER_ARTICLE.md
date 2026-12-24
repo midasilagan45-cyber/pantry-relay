@@ -33,7 +33,7 @@ I wrote a trigger that stamped the signed-in volunteer's display name onto new s
 
 ## A tip for the community
 
-Install the AWS Amplify skill in the AWS Agent Toolkit (`aws agent-toolkit add-skill --skill-name aws-amplify`) and read its migration and policy references before writing row-level security. They spell out the failure modes: a table without a grant returns "permission denied", a table with row-level security but no policy silently returns an empty list, and a membership policy that queries its own membership table fails with infinite recursion. Following the private-helper pattern saved me from all three.
+Install the AWS Amplify skill in the AWS Agent Toolkit (`aws agent-toolkit add-skill --skill-name aws-amplify`) and read its migration and policy references before writing row-level security. They spell out the failure modes: a table without a grant returns "permission denied", a table with row-level security but no policy silently returns an empty list, and a membership policy that queries its own membership table fails with infinite recursion. The final engineering pass installed the official aws-amplify v3 skill through a signature-verified AWS CLI and used its access-control guidance to identify a real gap: caller-supplied primary keys could make a hidden collision distinguishable, and callers could forge system timestamps. The official local migration command created a new migration; limiting insert permissions to business fields made the same local PostgreSQL suite pass all 15 tests instead of 9, while preserving the earlier 40. Its Next.js adapter guidance also exposed a clean-build dependency on remote font downloads. Self-hosting the original OFL-licensed Geist fonts allowed the official adapter to construct and validate the local static and compute packages without the font service. [Installation and concrete use evidence](docs/AGENT_TOOLKIT_PROOF.md) includes the actual command transcript. These are reproducible local engineering results, not an AWS deployment claim.
 
 ## What I learned and what I'd do differently
 
@@ -49,4 +49,4 @@ The deployment is intended to use the free **Basic** plan of AWS Amplify. The ex
 
 Once the public deployment has been verified, open the submitted live app and click **Try the live demo** to explore the fictional sample yourself.
 
-*Draft status: replace the three links only after actual deployment, repository publication and video upload. Add independently captured Toolkit/deployment proof and verified cost information before publication.*
+*Draft status: replace the three links only after actual deployment, repository publication and video upload. Include the independently captured Toolkit proof, capture actual deployment proof, and verify cost information before publication. Review participant contribution and authorship before publishing.*
