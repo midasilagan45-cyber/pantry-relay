@@ -112,3 +112,8 @@ docs/                Screenshots and Agent Toolkit proof
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Local engineering validation
+The independent December 25 quality pass is documented in [docs/LOCAL_VALIDATION.md](docs/LOCAL_VALIDATION.md). It tests the ordered migrations with real local PostgreSQL and the production Next.js browser demo with fictional fixtures; actual AWS migration/Auth/deployment and public submission remain to be verified. Run the original metric tests using npm test and local demo regressions using npm run test:demo.
+
+[Local recorded product preview](docs/demo/pantryrelay-local-preview.mp4) is a 77.8s silent, actual browser walkthrough of the fictional sample (8/8 integration checks), not cloud deployment proof or the final required narrated contest video. See [local validation](docs/LOCAL_VALIDATION.md).

@@ -2,7 +2,7 @@
 
 The competition requires proof that the Amplify skill was installed in the AWS Agent Toolkit and used to build the app.
 
-## Install record (December 24, 2026, Asia/Shanghai)
+## Previous build-machine notes (recorded, not independently verified in this local audit) (December 24, 2026, Asia/Shanghai)
 
 AWS CLI installed: `aws-cli/2.44.8`
 
@@ -42,3 +42,6 @@ Take these on the machine/agent used for deployment and save them in this folder
 3. `amplify-console.png` — the Amplify console showing the app and a successful deployment.
 
 Then include 1–3 in the Builder Center article.
+
+## Current verification boundary
+The independent local code audit verified actual PostgreSQL migrations and the Next.js build, not the AWS Agent Toolkit installation or Amplify deployment. The tool was not available in the local audit environment. Keep the earlier notes as provenance, and capture real terminal/console screenshots on the authorized deployment machine. Do not fabricate or repurpose browser/demo screenshots as Toolkit or deployment proof.

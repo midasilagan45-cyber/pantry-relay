@@ -8,12 +8,12 @@ Category: **Social good** → tag **#social-good**
 
 | # | Requirement | Status | Who |
 | --- | --- | --- | --- |
-| 1 | Amplify skill installed in AWS Agent Toolkit and used to build the app, with proof | Skill installed (aws-amplify v3), used for scaffold, schema/RLS and build config; record in `docs/AGENT_TOOLKIT_PROOF.md`. Add screenshots of `aws agent-toolkit list-installed-skills` and the deploy output. | Done on build machine; screenshots at deploy time |
-| 2 | Web app deployed on AWS Amplify, on the free tier (Basic plan, $0) | Ready: `amplify.jsonc`, adapter build passes locally | Needs Midas's AWS account |
+| 1 | Amplify skill installed in AWS Agent Toolkit and used to build the app, with proof | Skill installed (aws-amplify v3), used for scaffold, schema/RLS and build config; record in `docs/AGENT_TOOLKIT_PROOF.md`. Add screenshots of `aws agent-toolkit list-installed-skills` and the deploy output. | Previous record only; independently recheck Toolkit install and capture genuine proof |
+| 2 | Web app deployed on AWS Amplify, on the free tier (Basic plan, $0) | Ready: `amplify.jsonc`, Next.js production build passes locally; managed Amplify adapter/deploy not verified in this audit | Needs Midas's AWS account |
 | 3 | Live, publicly reachable URL during judging (ship gate, pass/fail) | After deploy | Needs Midas's AWS account |
 | 4 | Public GitHub repo with code, README, and an OSI-approved license | Repo prepared locally with README and MIT LICENSE | Needs Midas's GitHub login to create/push the public repo |
 | 5 | Demo video < 3 minutes, verbal mention of the contest, public on YouTube/Vimeo/Facebook Video/Youku, description starts with `#AWSAmplifyCompetition`, no third-party trademarks or copyrighted music | Script ready: `DEMO_VIDEO_SCRIPT.md` | Midas records screen + voice, uploads |
-| 6 | Article ≥ 500 words on Builder Center with: overview/why it matters, aha moment, tip/resource, lessons, cost to run, category, links to live app, repo, video | Draft ready: `BUILDER_CENTER_ARTICLE.md` (~780 words) | Midas logs in to Builder Center, fills the 3 link placeholders, publishes |
+| 6 | Article ≥ 500 words on Builder Center with: overview/why it matters, aha moment, tip/resource, lessons, cost to run, category, links to live app, repo, video | Draft ready: `BUILDER_CENTER_ARTICLE.md` (updated draft; >500 words) | Midas logs in to Builder Center, fills the 3 link placeholders, publishes |
 | 7 | One category tag on the Builder Center project | #social-good | Midas, when submitting |
 | 8 | Original, not previously published | New app | — |
 
@@ -40,3 +40,6 @@ Category: **Social good** → tag **#social-good**
 ## Eligibility note
 
 The official rules exclude residents of Hong Kong and several other places; mainland China is not on the exclusion list. Participants must be 18+ and not Amazon/AWS employees.
+
+## Independent local audit
+See docs/LOCAL_VALIDATION.md. Local PostgreSQL role simulation and concurrent checks passed, not managed Amplify Auth or Data API. The real public URL, cost settings, current proof screenshots and submission/video remain blocked pending authorized account access. No deployment or publication occurred in this audit.

@@ -15,13 +15,13 @@ PantryRelay is a web app for volunteer-run community food pantries. It brings fo
 - a **household box queue** that moves each request from "requested" to "packed" to "picked up",
 - a **handoff log** where the outgoing crew leaves notes for the next one.
 
-An overview dashboard ties them together with shift coverage, open slots, households waiting, items to use first, and an estimate of meals delivered.
+An overview dashboard ties them together with shift coverage, open slots, households waiting, available items to use first, items needing past-date review, and an estimated meal equivalent based on recorded pickups, not measured meals.
 
-The front end is Next.js 16 with React, TypeScript and Tailwind CSS. The back end is the new AWS Amplify: hosting, a managed Postgres database and email/password authentication, all described by `amplify.jsonc` and SQL files in `migrations/`. A no-account live demo runs the same screens on sample data in the browser.
+The front end is Next.js 16 with React, TypeScript and Tailwind CSS. The intended backend is AWS Amplify: hosting, a managed Postgres database and email/password authentication, configured by `amplify.jsonc` and SQL files in `migrations/`. A no-account browser demo runs the same screens on sample data in the browser.
 
 ## Why it matters
 
-My target user is a coordinator at a small neighborhood pantry. They rely on a rotating pool of volunteers who often never meet each other. When the morning crew doesn't mention that fridge #2 runs warm, or nobody notices that Saturday's shift has zero sign-ups, fresh food gets wasted and families wait longer. Large food banks can buy software; small pantries usually can't. PantryRelay gives them a shared, reliable record that any volunteer can open on a phone, Households are tracked by number, not name.
+My target user is a coordinator at a small neighborhood pantry. They rely on a rotating pool of volunteers who often never meet each other. When the morning crew doesn't mention that fridge #2 runs warm, or nobody notices that Saturday's shift has zero sign-ups, fresh food gets wasted and families wait longer. Large food banks can buy software; small pantries usually can't. PantryRelay gives them a shared, reliable record that any volunteer can open on a phone. Households are tracked by number, not name.
 
 ## How it uses AWS Amplify
 
@@ -29,7 +29,7 @@ The database schema is plain SQL, applied as ordered migrations. Every table bel
 
 ## My "aha" moment
 
-I wrote a trigger that stamped the signed-in volunteer's display name onto new shift sign-ups. It worked for real claims, but when I loaded the sample pantry, every sample volunteer showed up as "You". The trigger ran during the seed function too, because the caller was signed in. The fix was to stamp the name only when the row's user is the current user. It was a good reminder that database logic runs for seeds and admin paths as well as for clicks in the UI, and that I should test migrations with realistic data, not just empty tables.
+I wrote a trigger that stamped the signed-in volunteer's display name onto new shift sign-ups. It worked for real claims, but when I loaded the sample pantry, every sample volunteer showed up as "You". The trigger ran during the seed function too, because the caller was signed in. The fix was to stamp the name only when the row's user is the current user. It was a good reminder that database logic runs for seeds and admin paths as well as for clicks in the UI, and that I should test migrations with realistic data, not just empty tables. A second local engineering pass using real PostgreSQL 17 and fictional memberships exposed less visible problems: concurrent direct inserts could overbook a final shift slot, and two stock adjustments could lose one increment. I made the claim RPC the only ordinary signup insert path, serialized claims, and moved quantity changes into one database transaction. Before the change only 11 of 25 paired regression checks passed; after it, all 25 passed, with two additional invitation tests also passing. These are local synthetic engineering checks, not deployed Amplify tests or measurements of community impact.
 
 ## A tip for the community
 
@@ -43,8 +43,10 @@ Next time I would add live updates so two volunteers see each other's claims wit
 
 ## What it costs to run
 
-PantryRelay runs on the free **Basic** plan of AWS Amplify, which costs **USD $0 per month**. The Basic plan includes hosting on the Amplify CDN, builds, the backend database and authentication, with monthly allowances of 5 vCPU-hours of compute, 1 million CDN requests, 100 GB of data transfer, 100 backend compute unit-hours per backend and up to 2 GB-months of database storage. A small pantry with a few dozen volunteers and modest traffic fits comfortably inside those allowances. Overage is off by default, so the app does not silently start charging. For a hackathon-scale deployment, the expected running cost is $0.
+The deployment is intended to use the free **Basic** plan of AWS Amplify. The expected hackathon-scale operating budget is USD $0 **if the account's current plan, usage allowances and overage settings confirm it**. Local testing did not use paid API calls. The actual billed amount and production configuration must be checked after deployment; the app must not enable paid usage without explicit approval.
 
 ## Try it
 
-Open the live app and click **Try the live demo** to explore it yourself.
+Once the public deployment has been verified, open the submitted live app and click **Try the live demo** to explore the fictional sample yourself.
+
+*Draft status: replace the three links only after actual deployment, repository publication and video upload. Add independently captured Toolkit/deployment proof and verified cost information before publication.*

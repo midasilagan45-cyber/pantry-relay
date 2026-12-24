@@ -36,6 +36,23 @@ export function isMine(shift: Pick<Shift, "signups">, userId: string): boolean {
   return shift.signups.some((s) => s.user_id === userId);
 }
 
+/** Active commitments overlap only when their half-open time ranges intersect. */
+export function shiftConflict(target: Shift, shifts: Shift[], userId: string): boolean {
+  return shifts.some(s => s.id !== target.id && isMine(s,userId)
+    && new Date(s.starts_at) < new Date(target.ends_at)
+    && new Date(target.starts_at) < new Date(s.ends_at));
+}
+
+/** Separate available date-priority stock from past-date items requiring review. */
+export function stockAttention(items: InventoryItem[], now: Date = new Date()) {
+  const sorted = items.filter(i => Number.isFinite(i.quantity) && i.quantity>0)
+    .sort((a,b) => (a.expires_on ?? "9999").localeCompare(b.expires_on ?? "9999"));
+  return {
+    useFirst: sorted.filter(i => expiryState(i,now)==="soon"),
+    review: sorted.filter(i => expiryState(i,now)==="expired")
+  };
+}
+
 export interface Impact {
   shiftCoverage: number; // 0..1 of volunteer slots filled in upcoming shifts
   openSlots: number;
@@ -54,6 +71,7 @@ export function computeImpact(s: Pick<Snapshot, "shifts" | "inventory" | "reques
   const upcoming = s.shifts.filter((sh) => new Date(sh.ends_at).getTime() >= now.getTime());
   const capacity = upcoming.reduce((a, sh) => a + sh.capacity, 0);
   const filled = upcoming.reduce((a, sh) => a + Math.min(sh.capacity, sh.signups.length), 0);
+  const attention=stockAttention(s.inventory,now);
   const served = s.requests.filter((r) => r.status === "picked_up");
   const peopleServed = served.reduce((a, r) => a + r.household_size, 0);
   return {
@@ -61,8 +79,8 @@ export function computeImpact(s: Pick<Snapshot, "shifts" | "inventory" | "reques
     openSlots: upcoming.reduce((a, sh) => a + openSlots(sh), 0),
     uncoveredShifts: upcoming.filter((sh) => sh.signups.length === 0).length,
     upcomingShifts: upcoming.length,
-    expiringSoon: s.inventory.filter((i) => expiryState(i, now) === "soon").length,
-    expired: s.inventory.filter((i) => expiryState(i, now) === "expired").length,
+    expiringSoon: attention.useFirst.length,
+    expired: attention.review.length,
     householdsWaiting: s.requests.filter((r) => r.status !== "picked_up").length,
     householdsServed: served.length,
     peopleServed,

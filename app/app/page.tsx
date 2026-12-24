@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Badge, Button, Card, Field, Input, Logo, cx } from "@/components/ui";
 import { Handoffs, Households, Inventory, Overview, Shifts, type Tab } from "@/components/views";
 import { backend, cloudEnabled } from "@/lib/backend";
@@ -36,12 +36,27 @@ export default function AppPage() {
   const [tab, setTab] = useState<Tab>("overview");
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadedScope,setLoadedScope] = useState("");
+  const [loadError,setLoadError] = useState("");
+  const scope=`${mode ?? "gate"}:${session?.email ?? "local"}:${pantryId ?? ""}`;
+  const listScope=`${mode ?? "gate"}:${session?.email ?? "local"}`;
+  const latestScope=useRef("");
+  const latestListScope=useRef("");
+  const generation=useRef(0);
+  const busyRef=useRef(false);
+  const toastTimer=useRef<number|undefined>(undefined);
+  useLayoutEffect(() => {
+    latestScope.current=scope;
+    latestListScope.current=listScope;
+    generation.current++;
+  },[scope,listScope]);
 
   const store: PantryStore = mode === "cloud" && cloud ? cloud : demo;
 
   const notify = useCallback((text: string, error = false) => {
     setToast({ text, error });
-    window.setTimeout(() => setToast(null), 3500);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current=window.setTimeout(() => setToast(null), 4500);
   }, []);
 
   // Boot: restore a previous choice, honour ?demo=1, or check an existing Amplify session.
@@ -70,55 +85,78 @@ export default function AppPage() {
   const refreshList = useCallback(async () => {
     try {
       const list = await store.listPantries();
+      if (latestListScope.current !== listScope) return [];
       setPantries(list);
       return list;
     } catch (e) {
       notify(errMsg(e), true);
       return [];
     }
-  }, [store, notify]);
+  }, [store, notify,listScope]);
 
   const refresh = useCallback(async () => {
-    if (!pantryId) return;
+    if (!pantryId || latestScope.current !== scope) return;
+    const token=++generation.current;
     try {
-      setSnap(await store.load(pantryId));
+      const result=await store.load(pantryId);
+      if(latestScope.current !== scope || generation.current !== token) return;
+      setSnap(result);
+      setLoadedScope(scope);
+      setLoadError("");
     } catch (e) {
+      if(latestScope.current !== scope || generation.current !== token) return;
+      setLoadError(errMsg(e));
       notify(errMsg(e), true);
     }
-  }, [store, pantryId, notify]);
+  }, [store, pantryId, notify,scope]);
 
   useEffect(() => {
     if (!mode) return;
-    (async () => {
-      const list = await refreshList();
-      if (mode === "demo" && !pantryId) {
-        const sample = list.find((p) => p.is_demo) ?? list[0];
-        if (sample) setPantryId(sample.id);
+    let active=true;
+    void (async () => {
+      const list=await refreshList();
+      if (!active) return;
+      if (mode==="demo" && !pantryId) {
+        const sample=list.find(p=>p.is_demo) ?? list[0];
+        if(sample) setPantryId(sample.id);
       }
     })();
+    return () => {active=false;};
+    // Restore only when the sign-in mode or identity changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, session]);
+  },[mode,session]);
 
   useEffect(() => {
-    // Load (or reload) the selected pantry whenever the selection or store changes.
-    const t = window.setTimeout(() => void refresh(), 0);
-    return () => window.clearTimeout(t);
-  }, [refresh]);
+    const t=window.setTimeout(() => void refresh(),0);
+    const sync=()=>{if(!busyRef.current) void refresh();};
+    window.addEventListener("focus",sync);
+    if(mode==="demo")window.addEventListener("storage",sync);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("focus",sync);
+      window.removeEventListener("storage",sync);
+    };
+  },[refresh,mode]);
 
   const run = useCallback(
-    async (fn: () => Promise<void>, ok?: string) => {
+    async (fn: () => Promise<void>, ok?: string):Promise<boolean> => {
+      if(busyRef.current || latestScope.current!==scope) return false;
+      busyRef.current=true;
       setBusy(true);
       try {
         await fn();
         await refresh();
-        if (ok) notify(ok);
+        if (ok && latestScope.current===scope) notify(ok);
+        return true;
       } catch (e) {
-        notify(errMsg(e), true);
+        if(latestScope.current===scope) notify(errMsg(e),true);
+        return false;
       } finally {
+        busyRef.current=false;
         setBusy(false);
       }
     },
-    [refresh, notify],
+    [refresh,notify,scope]
   );
 
   function enterDemo() {
@@ -128,6 +166,7 @@ export default function AppPage() {
 
   async function leave() {
     window.sessionStorage.removeItem("pantryrelay.mode");
+    setSnap(null);setLoadedScope("");setPantries([]);setLoadError("");setMode(null);setPantryId(null);setSession(null);
     if (mode === "cloud") {
       try {
         await backend().auth.signOut();
@@ -135,9 +174,6 @@ export default function AppPage() {
         /* ignore */
       }
     }
-    setSession(null);
-    setMode(null);
-    setPantryId(null);
   }
 
   if (!booted) return <div className="grid flex-1 place-items-center text-stone-500">Loading…</div>;
@@ -154,7 +190,7 @@ export default function AppPage() {
     );
   }
 
-  const viewProps = snap ? { snap, run, store, go: setTab } : null;
+  const viewReady = loadedScope===scope && snap?.pantry.id===pantryId;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -206,8 +242,8 @@ export default function AppPage() {
             store={store}
             notify={notify}
           />
-        ) : !snap || !viewProps ? (
-          <div className="py-20 text-center text-stone-500">Loading pantry…</div>
+        ) : !snap || !viewReady ? (
+          <div className="py-20 text-center text-stone-500">{loadError ? <><p role="alert">{loadError}</p><Button onClick={() => void refresh()} className="mt-3">Retry</Button></> : "Loading pantry…"}</div>
         ) : (
           <>
             <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
@@ -219,27 +255,29 @@ export default function AppPage() {
                   {snap.me.role === "coordinator" && !snap.pantry.is_demo && <> · invite code <code className="rounded bg-stone-100 px-1.5 py-0.5 font-bold text-stone-700">{snap.pantry.join_code}</code></>}
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {mode==="cloud" && snap.me.role==="coordinator" && !snap.pantry.is_demo && store.rotateInvite && <Button variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("Rotate the invite code? Existing members keep access; the old code will stop working.")) void run(()=>store.rotateInvite!(snap.pantry.id),"Invite code rotated.");}}>Rotate invite</Button>}
                 {mode === "cloud" && <Button variant="secondary" onClick={() => setPantryId(null)}>My pantries</Button>}
                 {mode === "demo" && snap.pantry.is_demo && (
-                  <Button variant="secondary" onClick={() => run(async () => { await demo.resetSample(); }, "Sample data reset.")}>Reset sample data</Button>
+                  <Button variant="secondary" disabled={busy} onClick={() => {if(window.confirm("Reset only your sample data and restore current dates?")) void run(async () => { await demo.resetSample(); }, "Sample data reset.");}}>Reset sample data</Button>
                 )}
                 {mode === "demo" && !snap.pantry.is_demo && <Button variant="secondary" onClick={() => setPantryId(null)}>My pantries</Button>}
               </div>
             </div>
-            <div className={cx(busy && "opacity-70 transition-opacity")}>
-              {tab === "overview" && <Overview {...viewProps} />}
-              {tab === "shifts" && <Shifts {...viewProps} />}
-              {tab === "inventory" && <Inventory {...viewProps} />}
-              {tab === "households" && <Households {...viewProps} />}
-              {tab === "handoffs" && <Handoffs {...viewProps} />}
-            </div>
+            {snap.pantry.is_demo && <p className="mb-4 text-sm text-stone-600" role="note">Fictional sample data. Dates reflect when the sample was loaded; reset the browser sample to refresh them. No real people or measured outcomes.</p>}
+            <fieldset disabled={busy} aria-busy={busy} className={cx("min-w-0 border-0 p-0",busy && "opacity-70 transition-opacity")}>
+              {tab === "overview" && <Overview snap={snap} run={run} store={store} go={setTab} />}
+              {tab === "shifts" && <Shifts snap={snap} run={run} store={store} go={setTab} />}
+              {tab === "inventory" && <Inventory snap={snap} run={run} store={store} go={setTab} />}
+              {tab === "households" && <Households snap={snap} run={run} store={store} go={setTab} />}
+              {tab === "handoffs" && <Handoffs snap={snap} run={run} store={store} go={setTab} />}
+            </fieldset>
           </>
         )}
       </main>
 
       {toast && (
-        <div role="status" className={cx("fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-lg", toast.error ? "bg-rose-600" : "bg-stone-900")}>
+        <div role={toast.error?"alert":"status"} className={cx("fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-lg", toast.error ? "bg-rose-600" : "bg-stone-900")}>
           {toast.text}
         </div>
       )}

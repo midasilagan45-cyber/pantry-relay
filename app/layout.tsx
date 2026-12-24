@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     "PantryRelay helps volunteer-run community food pantries coordinate shifts, track donated food before it expires, pack household boxes, and hand off notes between shifts. Built on AWS Amplify.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: {children: React.ReactNode}) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">{children}</body>

@@ -2,12 +2,12 @@
 
 import { useState, type FormEvent } from "react";
 import { Badge, Button, Card, Empty, Field, Input, Modal, Progress, Select, cx, fmtDay, fmtTime, timeAgo } from "./ui";
-import { computeImpact, dayKey, daysUntil, expiryState, isMine, openSlots } from "@/lib/metrics";
+import { computeImpact, dayKey, daysUntil, expiryState, isMine, openSlots, shiftConflict, stockAttention } from "@/lib/metrics";
 import type { HandoffNote, HouseholdRequest, InventoryItem, NewItem, NewRequest, NewShift, Priority, RequestStatus, Shift, Snapshot } from "@/lib/types";
 
 export interface ViewProps {
   snap: Snapshot;
-  run: (fn: () => Promise<void>, ok?: string) => Promise<void>;
+  run: (fn: () => Promise<void>, ok?: string) => Promise<boolean>;
   store: {
     claimShift(p: string, s: string): Promise<void>;
     releaseShift(p: string, s: string): Promise<void>;
@@ -38,15 +38,14 @@ export function Overview({ snap, go }: ViewProps) {
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
     .slice(0, 4);
   const urgent = snap.handoffs.filter((h) => h.priority === "urgent");
-  const attention = snap.inventory
-    .filter((i) => ["expired", "soon"].includes(expiryState(i, now)))
-    .sort((a, b) => (a.expires_on ?? "").localeCompare(b.expires_on ?? ""));
+  const queues=stockAttention(snap.inventory,now);
+  const attention=queues.useFirst;
 
   const stats = [
     { label: "Shift coverage", value: `${Math.round(impact.shiftCoverage * 100)}%`, sub: `${impact.openSlots} open slots`, tone: "text-brand-800 bg-brand-50" },
     { label: "Households waiting", value: impact.householdsWaiting, sub: "pending or packed", tone: "text-amber-800 bg-amber-50" },
-    { label: "Expiring / expired", value: `${impact.expiringSoon} / ${impact.expired}`, sub: "items to use first", tone: "text-rose-800 bg-rose-50" },
-    { label: "Meals delivered (est.)", value: impact.mealsEstimate, sub: `${impact.peopleServed} people in ${impact.householdsServed} households`, tone: "text-sky-800 bg-sky-50" },
+    { label: "Expiring / expired", value: `${impact.expiringSoon} / ${impact.expired}`, sub: "use first / review separately", tone: "text-rose-800 bg-rose-50" },
+    { label: "Meal equivalents (est.)", value: impact.mealsEstimate, sub: `${impact.peopleServed} people recorded across ${impact.householdsServed} completed requests`, tone: "text-sky-800 bg-sky-50" },
   ];
 
   return (
@@ -96,9 +95,10 @@ export function Overview({ snap, go }: ViewProps) {
         <div className="space-y-4">
           <Card className="p-5">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-bold">Use first</h3>
+              <h3 className="font-bold">Use first · available stock</h3>
               <button onClick={() => go("inventory")} className="text-sm font-semibold text-brand-700 hover:underline">Inventory →</button>
             </div>
+            {queues.review.length>0 && <p className="mb-2 rounded-lg bg-rose-50 p-2 text-sm text-rose-800">{queues.review.length} past-date item(s): hold for review, not the use-first queue.</p>}
             {attention.length === 0 ? <p className="text-sm text-stone-500">Nothing expiring in the next 5 days. 🎉</p> : (
               <ul className="space-y-2">
                 {attention.slice(0, 5).map((i) => {
@@ -141,7 +141,7 @@ export function Shifts({ snap, run, store }: ViewProps) {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-stone-600">Claim a slot to help. Full shifts can&apos;t be claimed, and you can release your own slot anytime.</p>
+        <p className="text-sm text-stone-600">Claim a slot to help. Full, ended or overlapping shifts cannot be claimed. You can release your own slot.</p>
         {coord && <Button onClick={() => setOpen(true)}>+ Add shift</Button>}
       </div>
       {sorted.length === 0 && <Empty title="No shifts yet" hint={coord ? "Add the first shift for your volunteers." : "Your coordinator hasn't added shifts yet."} />}
@@ -152,6 +152,8 @@ export function Shifts({ snap, run, store }: ViewProps) {
             {list.map((s) => {
               const mine = isMine(s, snap.me.user_id);
               const full = openSlots(s) === 0;
+              const ended = new Date(s.ends_at) <= new Date();
+              const conflict = shiftConflict(s,snap.shifts,snap.me.user_id);
               return (
                 <Card key={s.id} className={cx("p-4", mine && "ring-2 ring-brand-500")}>
                   <div className="flex items-start justify-between gap-2">
@@ -177,7 +179,7 @@ export function Shifts({ snap, run, store }: ViewProps) {
                     {mine ? (
                       <Button variant="secondary" onClick={() => run(() => store.releaseShift(pid, s.id), "You released your slot.")}>Release my slot</Button>
                     ) : (
-                      <Button disabled={full} onClick={() => run(() => store.claimShift(pid, s.id), `You're signed up for ${s.title}.`)}>{full ? "Full" : "Claim a slot"}</Button>
+                      <Button disabled={full || ended || conflict} onClick={() => run(() => store.claimShift(pid, s.id), `You're signed up for ${s.title}.`)}>{ended?"Ended":full?"Full":conflict?"Time conflict":"Claim a slot"}</Button>
                     )}
                     {coord && <Button variant="ghost" onClick={() => run(() => store.deleteShift(pid, s.id), "Shift deleted.")}>Delete</Button>}
                   </div>
@@ -192,21 +194,21 @@ export function Shifts({ snap, run, store }: ViewProps) {
   );
 }
 
-function ShiftModal({ onClose, onSave }: { onClose: () => void; onSave: (s: NewShift) => Promise<void> }) {
+function ShiftModal({ onClose, onSave }: { onClose: () => void; onSave: (s: NewShift) => Promise<boolean> }) {
   const today = new Date();
   const d = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const date = String(f.get("date"));
-    await onSave({
+    const saved=await onSave({
       title: String(f.get("title")).trim(),
       role_needed: String(f.get("role")),
       starts_at: new Date(`${date}T${f.get("start")}`).toISOString(),
       ends_at: new Date(`${date}T${f.get("end")}`).toISOString(),
       capacity: Number(f.get("capacity")),
     });
-    onClose();
+    if(saved) onClose();
   }
   return (
     <Modal title="Add a shift" onClose={onClose}>
@@ -235,28 +237,29 @@ function ShiftModal({ onClose, onSave }: { onClose: () => void; onSave: (s: NewS
 
 export function Inventory({ snap, run, store }: ViewProps) {
   const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState<"all" | "attention" | string>("all");
+  const [filter, setFilter] = useState<string>("all");
   const now = new Date();
   const pid = snap.pantry.id;
   const coord = snap.me.role === "coordinator";
   const cats = [...new Set(snap.inventory.map((i) => i.category))].sort();
   const rank = { expired: 0, soon: 1, ok: 2, none: 3 } as const;
   const items = snap.inventory
-    .filter((i) => filter === "all" || (filter === "attention" ? ["expired", "soon"].includes(expiryState(i, now)) : i.category === filter))
+    .filter((i) => filter === "all" || (filter === "attention" ? i.quantity>0 && expiryState(i,now)==="soon" : filter==="review"? i.quantity>0 && expiryState(i,now)==="expired" : i.category === filter))
     .sort((a, b) => rank[expiryState(a, now)] - rank[expiryState(b, now)] || (a.expires_on ?? "9999").localeCompare(b.expires_on ?? "9999"));
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5">
-          {(["all", "attention", ...cats] as string[]).map((c) => (
-            <button key={c} onClick={() => setFilter(c)} className={cx("rounded-full px-3 py-1 text-sm font-semibold", filter === c ? "bg-brand-700 text-white" : "bg-white text-stone-600 ring-1 ring-stone-200 hover:bg-stone-50")}>
-              {c === "all" ? "All" : c === "attention" ? "⚠ Use first" : c}
+          {(["all", "attention", "review", ...cats] as string[]).map((c) => (
+            <button key={c} aria-pressed={filter===c} onClick={() => setFilter(c)} className={cx("rounded-full px-3 py-1 text-sm font-semibold", filter === c ? "bg-brand-700 text-white" : "bg-white text-stone-600 ring-1 ring-stone-200 hover:bg-stone-50")}>
+              {c === "all" ? "All" : c === "attention" ? "Use first" : c==="review" ? "Past-date review" : c}
             </button>
           ))}
         </div>
         <Button onClick={() => setOpen(true)}>+ Log donation</Button>
       </div>
+      <p className="text-sm text-stone-600">Use first lists positive stock with approaching dates. Past-date items are a separate review queue; follow your pantry’s food-safety checks before distribution. Counts are not meals rescued.</p>
       {items.length === 0 ? <Empty title="No items here" hint="Log a donation to start tracking stock." /> : (
         <Card className="overflow-x-auto">
           <table className="w-full min-w-[560px] text-sm">
@@ -272,13 +275,13 @@ export function Inventory({ snap, run, store }: ViewProps) {
                     <td className="px-4 py-3 text-stone-600">{i.category}</td>
                     <td className="px-4 py-3">
                       <div className="inline-flex items-center gap-1">
-                        <button aria-label={`Decrease ${i.name}`} onClick={() => run(() => store.adjustItem(pid, i.id, -1))} className="h-7 w-7 rounded-lg bg-stone-100 font-bold hover:bg-stone-200">−</button>
+                        <button aria-label={`Decrease count for ${i.name}`} disabled={i.quantity<1} onClick={() => run(() => store.adjustItem(pid, i.id, -1))} className="h-7 w-7 rounded-lg bg-stone-100 font-bold hover:bg-stone-200">−</button>
                         <span className="w-20 text-center tabular-nums">{i.quantity} {i.unit}</span>
                         <button aria-label={`Increase ${i.name}`} onClick={() => run(() => store.adjustItem(pid, i.id, 1))} className="h-7 w-7 rounded-lg bg-stone-100 font-bold hover:bg-stone-200">+</button>
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      {!i.expires_on ? <span className="text-stone-400">—</span> : st === "expired" ? <Badge tone="rose">Expired {i.expires_on}</Badge> : st === "soon" ? <Badge tone="amber">{daysUntil(i.expires_on, now)} days · {i.expires_on}</Badge> : <Badge tone="green">{i.expires_on}</Badge>}
+                      {!i.expires_on ? <span className="text-stone-400">—</span> : st === "expired" ? <Badge tone="rose">Review {i.expires_on}</Badge> : st === "soon" ? <Badge tone="amber">{daysUntil(i.expires_on, now)} days · {i.expires_on}</Badge> : <Badge tone="green">{i.expires_on}</Badge>}
                     </td>
                     <td className="px-4 py-3 text-right">{coord && <button onClick={() => run(() => store.deleteItem(pid, i.id), "Item removed.")} className="text-xs font-semibold text-stone-400 hover:text-rose-600">Remove</button>}</td>
                   </tr>
@@ -293,18 +296,18 @@ export function Inventory({ snap, run, store }: ViewProps) {
   );
 }
 
-function ItemModal({ onClose, onSave }: { onClose: () => void; onSave: (i: NewItem) => Promise<void> }) {
+function ItemModal({ onClose, onSave }: { onClose: () => void; onSave: (i: NewItem) => Promise<boolean> }) {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    await onSave({
+    const saved=await onSave({
       name: String(f.get("name")),
       category: String(f.get("category")),
       quantity: Number(f.get("quantity")),
       unit: String(f.get("unit")) || "units",
       expires_on: String(f.get("expires")) || null,
     });
-    onClose();
+    if(saved) onClose();
   }
   return (
     <Modal title="Log a donation" onClose={onClose}>
@@ -341,7 +344,7 @@ export function Households({ snap, run, store }: ViewProps) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-stone-600">Move each household box along the queue. Households are tracked by number, not by name.</p>
+        <p className="text-sm text-stone-600">Move each household box along the queue. Use a household number, not a name. Do not include addresses, phone numbers or other identifying details.</p>
         <Button onClick={() => setOpen(true)}>+ New request</Button>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
@@ -383,17 +386,17 @@ export function Households({ snap, run, store }: ViewProps) {
   );
 }
 
-function RequestModal({ onClose, onSave, nextNumber }: { onClose: () => void; onSave: (r: NewRequest) => Promise<void>; nextNumber: number }) {
+function RequestModal({ onClose, onSave, nextNumber }: { onClose: () => void; onSave: (r: NewRequest) => Promise<boolean>; nextNumber: number }) {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    await onSave({
+    const saved=await onSave({
       household_label: String(f.get("label")).trim() || `Household #${nextNumber}`,
       household_size: Number(f.get("size")),
       needs: String(f.get("needs")).trim(),
       dietary: String(f.get("dietary")).trim(),
     });
-    onClose();
+    if(saved) onClose();
   }
   return (
     <Modal title="New household request" onClose={onClose}>
@@ -420,9 +423,9 @@ export function Handoffs({ snap, run, store }: ViewProps) {
     e.preventDefault();
     const form = e.currentTarget;
     const body = String(new FormData(form).get("body"));
-    await run(() => store.addHandoff(pid, body, priority), "Handoff note posted for the next shift.");
-    form.reset();
-    setPriority("normal");
+    if(await run(() => store.addHandoff(pid, body, priority), "Handoff note posted for the next shift.")){
+      form.reset();setPriority("normal");
+    }
   }
   return (
     <div className="grid gap-4 lg:grid-cols-3">
@@ -447,7 +450,7 @@ export function Handoffs({ snap, run, store }: ViewProps) {
                 <span className="text-xs text-stone-400">{timeAgo(h.created_at)}</span>
                 {h.priority === "urgent" && <Badge tone="rose">Urgent</Badge>}
               </div>
-              <button onClick={() => run(() => store.deleteHandoff(pid, h.id), "Note deleted.")} className="text-xs font-semibold text-stone-400 hover:text-rose-600">Delete</button>
+              {(snap.me.role==="coordinator" || h.author_id===snap.me.user_id) && <button onClick={() => run(() => store.deleteHandoff(pid, h.id), "Note deleted.")} className="text-xs font-semibold text-stone-400 hover:text-rose-600">Delete</button>}
             </div>
             <p className="mt-2 whitespace-pre-wrap text-sm text-stone-700">{h.body}</p>
           </Card>

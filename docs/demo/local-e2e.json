@@ -1,0 +1,16 @@
+{
+  "passed": [
+    "actual production app boots with labeled synthetic data",
+    "use-first and past-date queues separated",
+    "inventory count mutation",
+    "claim an actual future sample shift",
+    "household state transition",
+    "handoff and inventory persist across reload",
+    "mobile overview has no viewport overflow",
+    "no recorded page errors"
+  ],
+  "count": 8,
+  "errors": [],
+  "fictional": true,
+  "cloud": false
+}

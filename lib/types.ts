@@ -56,6 +56,7 @@ export interface HouseholdRequest {
 export interface HandoffNote {
   id: string;
   author_name: string;
+  author_id?: string;
   body: string;
   priority: Priority;
   created_at: string;
@@ -114,6 +115,7 @@ export interface PantryStore {
   addHandoff(pantryId: string, body: string, priority: Priority): Promise<void>;
   deleteHandoff(pantryId: string, noteId: string): Promise<void>;
   resetSample?(pantryId: string): Promise<void>;
+  rotateInvite?(pantryId: string): Promise<void>;
 }
 
 export class StoreError extends Error {}
