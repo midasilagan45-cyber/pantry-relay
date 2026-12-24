@@ -1,0 +1,22 @@
+{
+  // AWS Amplify (the new Amplify, deployed with `aws amplifygen3`) configuration.
+  // Commit this file. Do not put environment variables or secrets here.
+  "name": "pantryrelay",
+  "env": {
+    "production": {},
+    "preview": {}
+  },
+  "deploy": {
+    "install": "npm ci",
+    "build": "npx @aws-amplifygen3/adapter-nextjs",
+    "output_directory": ".amplify"
+  },
+  "backend": {
+    "auth": {
+      "appName": "PantryRelay",
+      "emailAndPassword": {
+        "enabled": true
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+# Build spec for AWS Amplify Hosting (the previous-generation console), kept as a fallback
+# deployment path. The primary target is the new AWS Amplify, configured in amplify.jsonc.
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - npm ci
+    build:
+      commands:
+        - npm run build
+  artifacts:
+    baseDirectory: .next
+    files:
+      - "**/*"
+  cache:
+    paths:
+      - node_modules/**/*
+      - .next/cache/**/*
