@@ -11,7 +11,8 @@
     "test": "node --test tests/metrics.test.ts",
     "test:demo": "bash tests/run-demo-regression.sh",
     "test:db": "python3 tests/postgres_regression.py",
-    "build:amplify": "npx @aws-amplifygen3/adapter-nextjs"
+    "build:amplify": "npx @aws-amplifygen3/adapter-nextjs",
+    "test:cloud": "bash tests/run-cloud-contract.sh"
   },
   "dependencies": {
     "@aws-amplifygen3/auth-js": "^1.0.0",

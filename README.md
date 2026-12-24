@@ -27,19 +27,19 @@ Built for the **AWS Amplify Your Ideas** hackathon on AWS Builder Center · Cate
 ```
 Browser (Next.js 16 + React 19 + Tailwind CSS 4)
    │
-   ├── Demo mode ──► DemoStore ──► localStorage  (no backend needed)
+   ├── Demo mode ──► DemoStore ──► Web Locks + localStorage (when supported)
    │
    └── Live mode ──► CloudStore ─► @aws-amplifygen3/backend-client-js
                                       │
                         AWS Amplify backend (managed Postgres + Auth)
                         migrations/*.sql: tables, grants, row-level security,
                         security-definer RPCs (create_pantry, join_pantry,
-                        claim_shift, load_demo_pantry)
+                        claim_shift, load_demo_pantry), invoker snapshot RPC
 ```
 
-Both stores implement the same `PantryStore` interface (`lib/types.ts`), so every screen works identically in demo and live mode.
+Both stores implement the same `PantryStore` interface (`lib/types.ts`). The demo uses fictional records, not real multi-user identity or managed cloud data. When available, same-origin Web Locks serialize entire browser read/modify/write operations; other browsers clearly indicate single-tab or session-only mode. Reload restores an available selection. The web app still needs to be served; this is not an offline-installable PWA.
 
-**Security model (live mode).** Every table has row-level security enabled. Membership checks go through `SECURITY DEFINER` helper functions in a private schema (`private.my_pantry_ids()`, `private.is_coordinator()`), so members only see their own pantry's rows, and only coordinators can add or delete shifts. `claim_shift` locks the shift row before counting sign-ups, so two volunteers can't both take the last slot. Pantries and memberships can only be created through RPCs; direct inserts are not granted.
+**Security model (live mode).** Every table has row-level security enabled. Membership checks go through `SECURITY DEFINER` helper functions in a private schema (`private.my_pantry_ids()`, `private.is_coordinator()`), so members only see their own pantry's rows, and only coordinators can add or delete shifts. `claim_shift` locks the shift row before counting sign-ups, so two volunteers can't both take the last slot. Pantries and memberships can only be created through RPCs; direct inserts are not granted. The stable SECURITY INVOKER `get_pantry_snapshot` reads the selected pantry, membership, inventory, shifts, requests and notes together within one PostgreSQL statement snapshot, rather than mixing independently committed queries. It preserves RLS and coordinator-only invite projection. A failed refresh hides the stale editable view; UI mutations check session identity and refresh after uncertain outcomes.
 
 ## Tech stack
 
@@ -95,6 +95,8 @@ The first deployment creates the backend and applies `migrations/`. Amplify inje
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint |
 | `npm test` | Unit tests for the impact/expiry logic (Node test runner) |
+| `npm run test:demo` | Browser-store unit regressions (local compiled target) |
+| `npm run test:cloud` | Client RPC/identity contract tests (mock client, no AWS) |
 
 ## Project layout
 
@@ -117,3 +119,5 @@ MIT — see [LICENSE](LICENSE).
 The independent December 25 quality pass is documented in [docs/LOCAL_VALIDATION.md](docs/LOCAL_VALIDATION.md). It tests the ordered migrations with real local PostgreSQL and the production Next.js browser demo with fictional fixtures; actual AWS migration/Auth/deployment and public submission remain to be verified. Run the original metric tests using npm test and local demo regressions using npm run test:demo.
 
 [Local recorded product preview](docs/demo/pantryrelay-local-preview.mp4) is a 77.8s silent, actual browser walkthrough of the fictional sample (8/8 integration checks), not cloud deployment proof or the final required narrated contest video. See [local validation](docs/LOCAL_VALIDATION.md).
+
+The follow-on consistency pass is documented in [docs/CONSISTENCY_VALIDATION.md](docs/CONSISTENCY_VALIDATION.md). Actual local PostgreSQL checks and production Chromium regression/holdout tests passed; the previous silent preview predates the follow-on improvements and remains local historical evidence, not a submission video.

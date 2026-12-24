@@ -6,11 +6,12 @@ import { Badge, Button, Card, Field, Input, Logo, cx } from "@/components/ui";
 import { Handoffs, Households, Inventory, Overview, Shifts, type Tab } from "@/components/views";
 import { backend, cloudEnabled } from "@/lib/backend";
 import { CloudStore } from "@/lib/cloud-store";
-import { DemoStore } from "@/lib/demo-store";
+import { DemoStore, DEMO_STORAGE_KEY } from "@/lib/demo-store";
 import type { Pantry, PantryStore, Snapshot } from "@/lib/types";
 
 type Mode = "demo" | "cloud";
-type Session = { email: string; name: string } | null;
+type Session = { id: string; email: string; name: string } | null;
+type RefreshResult = "loaded" | "failed" | "superseded";
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "overview", label: "Overview", icon: "📊" },
@@ -24,161 +25,264 @@ function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : "Something went wrong. Please try again.";
 }
 
+function remembered(key: string): string | null {
+  try { return window.sessionStorage.getItem(key); } catch { return null; }
+}
+function remember(key: string, value: string | null) {
+  try {
+    if (value === null) window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, value);
+  } catch { /* privacy/browser policy may disallow preferences */ }
+}
+async function activeSession(): Promise<Session> {
+  const { data, error } = await backend().auth.getSession();
+  if (error) throw new Error("Could not verify your sign-in. Please try again.");
+  const u=data?.session?.user;
+  return u?.id ? { id:u.id, email:u.email??"", name:u.name??"" } : null;
+}
+
 export default function AppPage() {
   const demo = useMemo(() => new DemoStore(), []);
-  const cloud = useMemo(() => (cloudEnabled ? new CloudStore() : null), []);
   const [mode, setMode] = useState<Mode | null>(null);
   const [session, setSession] = useState<Session>(null);
+  const cloud=useMemo(()=>cloudEnabled && session?.id ? new CloudStore(session.id) : null,[session]);
   const [booted, setBooted] = useState(false);
   const [pantries, setPantries] = useState<Pantry[]>([]);
   const [pantryId, setPantryId] = useState<string | null>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
-  const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
+  const [toast, setToast] = useState<{ text: string; error?: boolean; owner: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadedScope,setLoadedScope] = useState("");
+  const [listLoadedScope,setListLoadedScope] = useState("");
+  const [listError,setListError]=useState("");
   const [loadError,setLoadError] = useState("");
-  const scope=`${mode ?? "gate"}:${session?.email ?? "local"}:${pantryId ?? ""}`;
-  const listScope=`${mode ?? "gate"}:${session?.email ?? "local"}`;
+  const [refreshingScope,setRefreshingScope] = useState("");
+  const [demoPersistence,setDemoPersistence] = useState<DemoStore["persistence"]>("shared");
+  const listScope=JSON.stringify([mode ?? "gate",session?.id ?? "local"]);
+  const scope=JSON.stringify([listScope,pantryId ?? ""]);
+  const selectionKey=mode==="demo" ? "pantryrelay.selected.demo" : `pantryrelay.selected.${session?.id ?? "none"}`;
   const latestScope=useRef("");
   const latestListScope=useRef("");
   const generation=useRef(0);
+  const listGeneration=useRef(0);
   const busyRef=useRef(false);
+  const pendingSync=useRef(false);
   const toastTimer=useRef<number|undefined>(undefined);
   useLayoutEffect(() => {
     latestScope.current=scope;
-    latestListScope.current=listScope;
     generation.current++;
-  },[scope,listScope]);
-
+  },[scope]);
+  useLayoutEffect(() => {
+    latestListScope.current=listScope;
+    listGeneration.current++;
+  },[listScope]);
   const store: PantryStore = mode === "cloud" && cloud ? cloud : demo;
 
   const notify = useCallback((text: string, error = false) => {
-    setToast({ text, error });
+    setToast({ text, error, owner:latestListScope.current });
     window.clearTimeout(toastTimer.current);
     toastTimer.current=window.setTimeout(() => setToast(null), 4500);
   }, []);
+  const choosePantry = useCallback((id: string | null) => {
+    // Drop the old private snapshot before the new selection is loaded.
+    setSnap(null);setLoadedScope("");setLoadError("");setRefreshingScope("");
+    setPantryId(id);
+    remember(selectionKey,id ?? "picker");
+  },[selectionKey]);
+  const clearIdentity=useCallback(()=>{
+    setSnap(null);setLoadedScope("");setPantries([]);setListLoadedScope("");setListError("");
+    setLoadError("");setRefreshingScope("");setMode(null);setPantryId(null);setSession(null);
+    setToast(null);window.clearTimeout(toastTimer.current);
+    // This is a local gate reset, not sign-out of a possibly different
+    // account that has just been opened in another tab.
+    pendingSync.current=false;
+  },[]);
 
-  // Boot: restore a previous choice, honour ?demo=1, or check an existing Amplify session.
+  // Boot: a storage policy failure cannot prevent the app from opening.
   useEffect(() => {
+    let active=true;
     (async () => {
       const params = new URLSearchParams(window.location.search);
-      const saved = window.sessionStorage.getItem("pantryrelay.mode");
+      const saved = remembered("pantryrelay.mode");
       if (params.get("demo") === "1" || saved === "demo" || !cloudEnabled) {
-        setMode("demo");
+        if(active)setMode("demo");
       } else if (cloudEnabled) {
         try {
-          const { data } = await backend().auth.getSession();
-          const u = data?.session?.user;
-          if (u) {
-            setSession({ email: u.email ?? "", name: u.name ?? "" });
-            setMode("cloud");
-          }
-        } catch {
-          /* no session */
-        }
+          const u=await activeSession();
+          if (active && u) {setSession(u);setMode("cloud");}
+        } catch { /* let the gate handle a missing/unavailable session */ }
       }
-      setBooted(true);
+      if(active)setBooted(true);
     })();
+    return ()=>{active=false;};
   }, []);
 
-  const refreshList = useCallback(async () => {
+  const refreshList = useCallback(async ():Promise<Pantry[]|null> => {
+    if(latestListScope.current!==listScope)return null;
+    const token=++listGeneration.current;
     try {
       const list = await store.listPantries();
-      if (latestListScope.current !== listScope) return [];
-      setPantries(list);
+      if (latestListScope.current !== listScope || listGeneration.current!==token) return null;
+      setPantries(list);setListLoadedScope(listScope);setListError("");
+      if(mode==="demo")setDemoPersistence(demo.persistence);
       return list;
     } catch (e) {
-      notify(errMsg(e), true);
-      return [];
+      if(latestListScope.current===listScope && listGeneration.current===token){
+        setPantries([]);setListLoadedScope("");setListError(errMsg(e));notify(errMsg(e), true);
+      }
+      return null;
     }
-  }, [store, notify,listScope]);
+  }, [store, notify,listScope,mode,demo]);
 
-  const refresh = useCallback(async () => {
-    if (!pantryId || latestScope.current !== scope) return;
+  const refresh = useCallback(async ():Promise<RefreshResult> => {
+    if (!pantryId || latestScope.current !== scope) return "superseded";
     const token=++generation.current;
+    setRefreshingScope(scope);
     try {
       const result=await store.load(pantryId);
-      if(latestScope.current !== scope || generation.current !== token) return;
-      setSnap(result);
-      setLoadedScope(scope);
-      setLoadError("");
+      if(latestScope.current !== scope || generation.current !== token) return "superseded";
+      if(mode==="cloud" && result.me.user_id!==session?.id)throw new Error("Your sign-in changed. Return to My pantries or sign in again.");
+      setSnap(result);setLoadedScope(scope);setLoadError("");
+      if(mode==="demo")setDemoPersistence(demo.persistence);
+      return "loaded";
     } catch (e) {
-      if(latestScope.current !== scope || generation.current !== token) return;
-      setLoadError(errMsg(e));
-      notify(errMsg(e), true);
+      if(latestScope.current !== scope || generation.current !== token) return "superseded";
+      // A failed membership/read check is not an editable last-known view.
+      setSnap(null);setLoadedScope("");setLoadError(errMsg(e));
+      if(mode==="demo")setDemoPersistence(demo.persistence);
+      return "failed";
+    } finally {
+      if(latestScope.current===scope && generation.current===token){
+        setRefreshingScope("");
+      }
     }
-  }, [store, pantryId, notify,scope]);
+  }, [store, pantryId, scope,mode,session,demo]);
 
   useEffect(() => {
     if (!mode) return;
     let active=true;
     void (async () => {
       const list=await refreshList();
-      if (!active) return;
-      if (mode==="demo" && !pantryId) {
-        const sample=list.find(p=>p.is_demo) ?? list[0];
-        if(sample) setPantryId(sample.id);
-      }
+      if (!active || !list) return;
+      const previous=remembered(selectionKey);
+      if(previous==="picker")return;
+      const restored=list.find(p=>p.id===previous);
+      const first=restored ?? (mode==="demo" ? list.find(p=>p.is_demo) ?? list[0] : undefined);
+      if(first)choosePantry(first.id);
     })();
     return () => {active=false;};
-    // Restore only when the sign-in mode or identity changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[mode,session]);
+    // Restore only when sign-in mode or identity changes, not each selection.
+  },[mode,listScope,selectionKey,refreshList,choosePantry]);
+
+  const sync=useCallback(async ()=>{
+    if(latestScope.current!==scope)return;
+    if(busyRef.current){pendingSync.current=true;return;}
+    if(mode==="cloud"){
+      try{
+        const current=await activeSession();
+        if(latestScope.current!==scope)return;
+        if(!current || current.id!==session?.id){clearIdentity();return;}
+      }catch{
+        if(latestScope.current===scope){
+          setSnap(null);setLoadedScope("");setPantries([]);setListLoadedScope("");
+          setLoadError("Could not verify your sign-in. Retry before making changes.");
+          setListError("Could not verify your sign-in. Refresh the list to retry.");
+        }
+        return;
+      }
+    }
+    const list=await refreshList();
+    if(latestScope.current!==scope)return;
+    if(busyRef.current){pendingSync.current=true;return;}
+    if(list && pantryId && !list.some(p=>p.id===pantryId)){
+      choosePantry(null);
+      notify("That pantry is no longer available. Choose another pantry.",true);
+      return;
+    }
+    if(pantryId)await refresh();
+  },[scope,mode,session,refreshList,pantryId,refresh,choosePantry,notify,clearIdentity]);
 
   useEffect(() => {
     const t=window.setTimeout(() => void refresh(),0);
-    const sync=()=>{if(!busyRef.current) void refresh();};
-    window.addEventListener("focus",sync);
-    if(mode==="demo")window.addEventListener("storage",sync);
+    const onFocus=()=>{if(listLoadedScope===listScope)void sync();};
+    const onStorage=(event: StorageEvent)=>{
+      if(event.key===DEMO_STORAGE_KEY || event.key===null)onFocus();
+    };
+    window.addEventListener("focus",onFocus);
+    if(mode==="demo")window.addEventListener("storage",onStorage);
     return () => {
       window.clearTimeout(t);
-      window.removeEventListener("focus",sync);
-      window.removeEventListener("storage",sync);
+      window.removeEventListener("focus",onFocus);
+      window.removeEventListener("storage",onStorage);
     };
-  },[refresh,mode]);
+  },[refresh,mode,sync,listLoadedScope,listScope]);
 
   const run = useCallback(
     async (fn: () => Promise<void>, ok?: string):Promise<boolean> => {
       if(busyRef.current || latestScope.current!==scope) return false;
-      busyRef.current=true;
-      setBusy(true);
+      // An accepted action supersedes a background read, not vice versa.
+      // This handles the small interval before React disables the fieldset.
+      generation.current++;
+      setRefreshingScope("");
+      busyRef.current=true;setBusy(true);
       try {
-        await fn();
-        await refresh();
-        if (ok && latestScope.current===scope) notify(ok);
+        if(mode==="cloud"){
+          const current=await activeSession();
+          if(latestScope.current!==scope)return false;
+          if(!current || current.id!==session?.id){clearIdentity();return false;}
+        }
+        try {
+          await fn();
+        } catch(e) {
+          if(latestScope.current===scope){
+            // A network failure can have an uncertain outcome. Verify the
+            // current state before suggesting that someone repeat a change.
+            const result=await refresh();
+            if(latestScope.current===scope)notify(`${errMsg(e)} ${result==="loaded" ? "Check the current pantry before retrying." : "Refresh before retrying."}`,true);
+          }
+          return false;
+        }
+        const result=await refresh();
+        if(latestScope.current===scope){
+          if(result==="failed")notify("Change saved, but the pantry could not be refreshed. Retry before changing it again.",true);
+          else if(ok && result==="loaded")notify(ok);
+        }
         return true;
-      } catch (e) {
-        if(latestScope.current===scope) notify(errMsg(e),true);
+      } catch(e){
+        if(latestScope.current===scope){
+          setSnap(null);setLoadedScope("");setLoadError(errMsg(e));notify(errMsg(e),true);
+        }
         return false;
       } finally {
-        busyRef.current=false;
-        setBusy(false);
+        busyRef.current=false;setBusy(false);
+        if(pendingSync.current){pendingSync.current=false;if(latestScope.current===scope)void sync();}
       }
     },
-    [refresh,notify,scope]
+    [refresh,notify,scope,mode,session,clearIdentity,sync]
   );
 
   function enterDemo() {
-    window.sessionStorage.setItem("pantryrelay.mode", "demo");
+    remember("pantryrelay.mode","demo");
     setMode("demo");
   }
 
   async function leave() {
-    window.sessionStorage.removeItem("pantryrelay.mode");
-    setSnap(null);setLoadedScope("");setPantries([]);setLoadError("");setMode(null);setPantryId(null);setSession(null);
-    if (mode === "cloud") {
-      try {
-        await backend().auth.signOut();
-      } catch {
-        /* ignore */
-      }
-    }
+    if(busyRef.current)return;
+    busyRef.current=true;setBusy(true);
+    remember("pantryrelay.mode",null);
+    remember(selectionKey,null);
+    clearIdentity();
+    try {
+      if (mode === "cloud") await backend().auth.signOut();
+    } catch { /* local gate already cleared */ }
+    finally {busyRef.current=false;setBusy(false);}
   }
 
   if (!booted) return <div className="grid flex-1 place-items-center text-stone-500">Loading…</div>;
 
   if (!mode) {
+    if(busy)return <div role="status" className="grid flex-1 place-items-center text-stone-500">Changing session…</div>;
     return (
       <Gate
         onDemo={enterDemo}
@@ -191,26 +295,29 @@ export default function AppPage() {
   }
 
   const viewReady = loadedScope===scope && snap?.pantry.id===pantryId;
+  const editingDisabled=busy || refreshingScope===scope;
+  const demoLabel=demoPersistence==="session" ? "Demo · session only" : demoPersistence==="single-tab" ? "Demo · single-tab storage" : "Demo · saved in this browser";
 
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
           <Link href="/" aria-label="PantryRelay home"><Logo className="text-brand-900" /></Link>
-          <Badge tone={mode === "demo" ? "amber" : "green"}>{mode === "demo" ? "Demo · saved in this browser" : "Live · AWS Amplify backend"}</Badge>
+          <Badge tone={mode === "demo" ? "amber" : "green"}>{mode === "demo" ? demoLabel : "Live · AWS Amplify backend"}</Badge>
           <div className="ml-auto flex items-center gap-2">
             {pantries.length > 0 && pantryId && (
               <select
                 aria-label="Switch pantry"
                 value={pantryId}
-                onChange={(e) => setPantryId(e.target.value)}
+                onChange={(e) => choosePantry(e.target.value)}
+                disabled={busy}
                 className="max-w-[280px] rounded-xl bg-white px-3 py-2 text-sm font-semibold ring-1 ring-stone-300"
               >
                 {pantries.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             )}
             {session && <span className="hidden text-sm text-stone-500 md:inline">{session.email}</span>}
-            <Button variant="secondary" onClick={leave}>{mode === "demo" ? "Exit demo" : "Sign out"}</Button>
+            <Button variant="secondary" disabled={busy} onClick={leave}>{mode === "demo" ? "Exit demo" : "Sign out"}</Button>
           </div>
         </div>
         {pantryId && (
@@ -234,16 +341,22 @@ export default function AppPage() {
           <PantryPicker
             mode={mode}
             pantries={pantries}
-            onOpen={setPantryId}
+            listReady={listLoadedScope===listScope}
+            listError={listError}
+            onRefresh={()=>void sync()}
+            onOpen={choosePantry}
             onChanged={async (p) => {
-              await refreshList();
-              setPantryId(p.id);
+              if(latestScope.current!==scope)return;
+              const list=await refreshList();
+              if(latestScope.current!==scope)return;
+              if(list?.some(x=>x.id===p.id))choosePantry(p.id);
+              else notify("Pantry saved, but the list could not be refreshed. Try refreshing.",true);
             }}
             store={store}
             notify={notify}
           />
         ) : !snap || !viewReady ? (
-          <div className="py-20 text-center text-stone-500">{loadError ? <><p role="alert">{loadError}</p><Button onClick={() => void refresh()} className="mt-3">Retry</Button></> : "Loading pantry…"}</div>
+          <div className="py-20 text-center text-stone-500">{loadError ? <><p role="alert">{loadError}</p><div className="mt-3 flex justify-center gap-2"><Button onClick={() => void sync()}>Retry</Button><Button variant="secondary" onClick={()=>choosePantry(null)}>My pantries</Button></div></> : "Loading pantry…"}</div>
         ) : (
           <>
             <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
@@ -256,16 +369,17 @@ export default function AppPage() {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                {mode==="cloud" && snap.me.role==="coordinator" && !snap.pantry.is_demo && store.rotateInvite && <Button variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("Rotate the invite code? Existing members keep access; the old code will stop working.")) void run(()=>store.rotateInvite!(snap.pantry.id),"Invite code rotated.");}}>Rotate invite</Button>}
-                {mode === "cloud" && <Button variant="secondary" onClick={() => setPantryId(null)}>My pantries</Button>}
+                {mode==="cloud" && snap.me.role==="coordinator" && !snap.pantry.is_demo && store.rotateInvite && <Button variant="secondary" disabled={editingDisabled} onClick={()=>{if(window.confirm("Rotate the invite code? Existing members keep access; the old code will stop working.")) void run(()=>store.rotateInvite!(snap.pantry.id),"Invite code rotated.");}}>Rotate invite</Button>}
+                <Button variant="secondary" disabled={busy} onClick={() => choosePantry(null)}>My pantries</Button>
                 {mode === "demo" && snap.pantry.is_demo && (
-                  <Button variant="secondary" disabled={busy} onClick={() => {if(window.confirm("Reset only your sample data and restore current dates?")) void run(async () => { await demo.resetSample(); }, "Sample data reset.");}}>Reset sample data</Button>
+                  <Button variant="secondary" disabled={editingDisabled} onClick={() => {if(window.confirm("Reset only your sample data and restore current dates?")) void run(async () => { await demo.resetSample(); }, "Sample data reset.");}}>Reset sample data</Button>
                 )}
-                {mode === "demo" && !snap.pantry.is_demo && <Button variant="secondary" onClick={() => setPantryId(null)}>My pantries</Button>}
               </div>
             </div>
             {snap.pantry.is_demo && <p className="mb-4 text-sm text-stone-600" role="note">Fictional sample data. Dates reflect when the sample was loaded; reset the browser sample to refresh them. No real people or measured outcomes.</p>}
-            <fieldset disabled={busy} aria-busy={busy} className={cx("min-w-0 border-0 p-0",busy && "opacity-70 transition-opacity")}>
+            {mode==="demo" && demoPersistence!=="shared" && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900" role="note">{demoPersistence==="session" ? "Browser storage is unavailable. Changes last only for this open session and will be lost when it closes." : "This browser cannot synchronize demo writes across tabs. Use a single tab to avoid overwriting changes."}</p>}
+            {refreshingScope===scope && <p role="status" className="mb-2 text-sm text-stone-500">Refreshing pantry…</p>}
+            <fieldset disabled={editingDisabled} aria-busy={editingDisabled} className={cx("min-w-0 border-0 p-0",editingDisabled && "opacity-70 transition-opacity")}>
               {tab === "overview" && <Overview snap={snap} run={run} store={store} go={setTab} />}
               {tab === "shifts" && <Shifts snap={snap} run={run} store={store} go={setTab} />}
               {tab === "inventory" && <Inventory snap={snap} run={run} store={store} go={setTab} />}
@@ -276,7 +390,7 @@ export default function AppPage() {
         )}
       </main>
 
-      {toast && (
+      {toast && toast.owner===listScope && (
         <div role={toast.error?"alert":"status"} className={cx("fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-lg", toast.error ? "bg-rose-600" : "bg-stone-900")}>
           {toast.text}
         </div>
@@ -287,7 +401,7 @@ export default function AppPage() {
 
 /* ---------------- Sign-in gate ---------------- */
 
-function Gate({ onDemo, onSignedIn }: { onDemo: () => void; onSignedIn: (s: { email: string; name: string }) => void }) {
+function Gate({ onDemo, onSignedIn }: { onDemo: () => void; onSignedIn: (s: NonNullable<Session>) => void }) {
   const [signup, setSignup] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -305,7 +419,9 @@ function Gate({ onDemo, onSignedIn }: { onDemo: () => void; onSignedIn: (s: { em
         ? await backend().auth.signUp.email({ email, password, name: name || email.split("@")[0] })
         : await backend().auth.signIn.email({ email, password });
       if (res.error) throw new Error(res.error.message || "Sign-in failed. Check your email and password.");
-      onSignedIn({ email, name });
+      const current=await activeSession();
+      if(!current)throw new Error(signup ? "Account created. Complete any required verification, then sign in." : "Sign-in could not be verified. Please try again.");
+      onSignedIn(current);
     } catch (err) {
       setError(errMsg(err));
     } finally {
@@ -329,7 +445,7 @@ function Gate({ onDemo, onSignedIn }: { onDemo: () => void; onSignedIn: (s: { em
                 {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
                 <Button type="submit" className="w-full" disabled={busy}>{busy ? "Please wait…" : signup ? "Create account" : "Sign in"}</Button>
               </form>
-              <button onClick={() => { setSignup(!signup); setError(""); }} className="mt-3 w-full text-center text-sm font-semibold text-brand-700 hover:underline">
+              <button disabled={busy} onClick={() => { setSignup(!signup); setError(""); }} className="mt-3 w-full text-center text-sm font-semibold text-brand-700 hover:underline">
                 {signup ? "Already have an account? Sign in" : "New here? Create an account"}
               </button>
               <div className="my-4 flex items-center gap-3 text-xs text-stone-400"><span className="h-px flex-1 bg-stone-200" />or<span className="h-px flex-1 bg-stone-200" /></div>
@@ -340,7 +456,7 @@ function Gate({ onDemo, onSignedIn }: { onDemo: () => void; onSignedIn: (s: { em
               <p className="mt-1 text-sm text-stone-500">This deployment is running in demo mode. Explore everything with realistic sample data.</p>
             </>
           )}
-          <Button variant="accent" className="mt-3 w-full" onClick={onDemo}>Explore the demo (no account needed)</Button>
+          <Button variant="accent" className="mt-3 w-full" disabled={busy} onClick={onDemo}>Explore the demo (no account needed)</Button>
         </Card>
       </div>
     </main>
@@ -349,37 +465,46 @@ function Gate({ onDemo, onSignedIn }: { onDemo: () => void; onSignedIn: (s: { em
 
 /* ---------------- Pick or create a pantry ---------------- */
 
-function PantryPicker({ mode, pantries, onOpen, onChanged, store, notify }: {
+function PantryPicker({ mode, pantries, listReady, listError, onRefresh, onOpen, onChanged, store, notify }: {
   mode: Mode;
   pantries: Pantry[];
+  listReady: boolean;
+  listError: string;
+  onRefresh: () => void;
   onOpen: (id: string) => void;
   onChanged: (p: Pantry) => Promise<void>;
   store: PantryStore;
   notify: (t: string, e?: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const pending=useRef(false);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   async function wrap(fn: () => Promise<Pantry>) {
-    setBusy(true);
+    if(pending.current)return;
+    pending.current=true;setBusy(true);
     try {
-      await onChanged(await fn());
+      const pantry=await fn();
+      if(mounted.current)await onChanged(pantry);
     } catch (e) {
-      notify(errMsg(e), true);
+      if(mounted.current)notify(errMsg(e), true);
     } finally {
-      setBusy(false);
+      pending.current=false;
+      if(mounted.current)setBusy(false);
     }
   }
   return (
     <div className="mx-auto grid max-w-4xl gap-4 md:grid-cols-2">
       <Card className="p-6 md:col-span-2">
-        <h2 className="text-lg font-extrabold">Your pantries</h2>
-        {pantries.length === 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-extrabold">Your pantries</h2><Button variant="secondary" disabled={busy} onClick={onRefresh}>Refresh list</Button></div>
+        {!listReady ? <p className="mt-2 text-sm text-stone-600" role={listError?"alert":"status"}>{listError || "Loading your pantries…"}</p> : pantries.length === 0 ? (
           <p className="mt-2 text-sm text-stone-500">You aren&apos;t in a pantry yet. Load the sample pantry, create your own, or join one with an invite code.</p>
         ) : (
           <ul className="mt-3 divide-y divide-stone-100">
             {pantries.map((p) => (
               <li key={p.id} className="flex items-center justify-between py-2">
                 <span className="font-semibold">{p.name} {p.is_demo && <Badge tone="amber">sample</Badge>}</span>
-                <Button variant="secondary" onClick={() => onOpen(p.id)}>Open</Button>
+                <Button variant="secondary" disabled={busy} onClick={() => onOpen(p.id)}>Open</Button>
               </li>
             ))}
           </ul>
