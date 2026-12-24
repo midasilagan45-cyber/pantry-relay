@@ -121,3 +121,9 @@ Toolkit installation/use proof, free-tier/cost settings, public URI, repository
 publication, authentic narrated under-three-minute demo with spoken contest
 mention, required video description, article and category submission remain
 release blockers. Previous silent demo is **not** final submission proof.
+
+## Independent selected-candidate replay
+
+The selected e2a9922 source was fast-forwarded locally and rebuilt with no backend URL or key. The separate production browser recording in [docs/demo/pantryrelay-consistency-local.mp4](demo/pantryrelay-consistency-local.mp4) is 52.08 seconds, silent, with 8/8 actual workflow checks (two real tabs each add one carton, reaching 18 in both; household and handoff synchronization; reload restores the count and pantry; back to picker; no external requests/page errors). Screenshots of both tabs and the concise checks JSON are included. The original 77.8s video stays unchanged. Actual local PostgreSQL 17.12 was independently rerun: candidate 13/13 new snapshot and 27/27 legacy checks, 13 consistent samples and zero impossible combinations in the concurrent writer probe. Separate 12/12 client tests and production build passed. These are not a managed AWS preview or a public competition video.
+
+The real browser capture is reproducible with the local production server listening on loopback, `PANTRY_SMOKE_URL`, `PLAYWRIGHT_MODULE`, `CHROMIUM`, `PLAYWRIGHT_BROWSERS_PATH` and `PANTRY_VIDEO_OUT` set to local authorized browser binaries and output paths, then `node tests/record-consistency-demo.mjs`. It blocks non-loopback requests and logs actual checks; it requires no service credentials.

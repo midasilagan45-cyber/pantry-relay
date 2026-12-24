@@ -1,0 +1,18 @@
+{
+  "passed": [
+    "real production app boots with explicitly fictional sample",
+    "expiry review and use-first remain separate",
+    "two actual tabs preserve both concurrent stock increments",
+    "household state transition appears in both tabs",
+    "handoff note synchronized to second tab",
+    "reload restores selected pantry and both stock increments",
+    "sample pantry has a functional return to picker",
+    "zero page errors and external request attempts"
+  ],
+  "count": 8,
+  "errors": [],
+  "outside": [],
+  "fictional": true,
+  "cloud": false,
+  "productionBuild": true
+}
